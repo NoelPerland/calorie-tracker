@@ -303,3 +303,13 @@ input:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
 .menu-panel .menu-link{display:block;padding:12px;color:#edf2ee;text-decoration:none}
 .menu-panel .menu-link:hover{background:#35422f}
 .menu-panel .delete-account{color:#ff9b83}
+
+.recent-meals{margin-top:12px;padding-top:24px;border-top:1px solid var(--line)}
+.recent-meals h3{margin:0 0 6px;font-size:20px}
+.recent-meals>p{margin:0 0 14px;color:var(--muted);font-size:13px}
+.recent-meal{display:flex;align-items:center;justify-content:space-between;gap:18px;width:100%;min-height:66px;padding:14px 0;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);text-align:left}
+.recent-meal:hover{color:var(--accent)}
+.recent-meal>span:first-child{min-width:0}
+.recent-meal strong{display:block;font-size:15px;overflow-wrap:anywhere}
+.recent-meal small{display:block;margin-top:4px;color:var(--muted);font-size:12px}
+.recent-meal>span:last-child{font-size:23px;color:var(--accent)}

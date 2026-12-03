@@ -4,7 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { supabase } from './supabase';
 import Training from './Training';
 import { spotifyTarget } from './spotify';
-import { barcodeFood, dayKey, localInput, readGuestEntries, writeGuestEntries, totals, formatNumber as n, type Entry } from './data';
+import { barcodeFood, recentMeals, dayKey, localInput, readGuestEntries, writeGuestEntries, totals, formatNumber as n, type Entry } from './data';
 import { validateFood } from '../supabase/functions/_shared/food';
 
 const dateLabel = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});
@@ -51,11 +51,13 @@ function OAuthConsent() {
   return <main className="auth-shell"><Brand/><div className="auth-card"><span className="eyebrow">CHATGPT CONNECTION</span><h1>Connect your<br/>food log.</h1>{busy&&!error?<p className="text-muted">Checking the connection…</p>:error?<div className="notice error">{error}</div>:details&&<><p className="text-muted mb-8"><strong>{details.client.name}</strong> wants permission to add meals to your Calorie Tracker account.</p>{details.scope&&<p className="text-xs text-muted mb-4">Requested access: {details.scope.split(' ').join(', ')}</p>}<div className="grid gap-3"><button type="button" className="primary" disabled={busy} onClick={()=>void decide(true)}>Connect ChatGPT →</button><button type="button" className="text-button" disabled={busy} onClick={()=>void decide(false)}>Cancel</button></div></>}</div><p className="auth-footer">YOU STAY IN CONTROL.</p></main>;
 }
 
-function AddFoodDialog({guest,onClose,onSave,onSaved}:{guest:boolean;onClose:()=>void;onSave:(food:ReturnType<typeof validateFood>)=>Promise<void>;onSaved:()=>void}) {
+function AddFoodDialog({guest,entries,onClose,onSave,onSaved}:{guest:boolean;entries:Entry[];onClose:()=>void;onSave:(food:ReturnType<typeof validateFood>)=>Promise<void>;onSaved:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const scanner=useRef<{stop:()=>Promise<void>;clear:()=>void}|null>(null);
   const processing=useRef(false);
   const [mode,setMode]=useState<'choose'|'manual'|'photo'|'barcode'>('choose');
+  const [repeat,setRepeat]=useState<Entry|null>(null);
+  const recent = recentMeals(entries);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   function stopScanner(){const current=scanner.current;scanner.current=null;if(!current)return;const clear=()=>{try{current.clear();}catch{}};try{void current.stop().catch(()=>{}).finally(clear);}catch{clear();}}
@@ -66,16 +68,17 @@ function AddFoodDialog({guest,onClose,onSave,onSaved}:{guest:boolean;onClose:()=
   async function foundBarcode(raw:string){if(processing.current)return;const code=raw.replace(/\D/g,'');if(!code)return;processing.current=true;setBusy(true);setMessage('Looking up nutrition…');try{stopScanner();const response=await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,serving_size,nutriments`);if(!response.ok)throw new Error('Product lookup failed.');const food=validateFood(barcodeFood(await response.json(),code,new Date().toISOString()));await save(food);}catch(error){processing.current=false;setMessage(error instanceof Error?error.message:'Could not log this product.');setBusy(false);}}
   async function analyzePhoto(file:File){setBusy(true);setMessage('AI is estimating your meal…');try{if(!/^image\/(jpeg|png|webp)$/.test(file.type)||file.size>8_000_000)throw new Error('Use a JPG, PNG, or WebP photo under 8 MB.');const image=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('Could not read the photo.'));reader.readAsDataURL(file);});const {data,error}=await supabase!.functions.invoke('analyze-food-photo',{body:{image,eaten_at:new Date().toISOString()}});if(error)throw error;if(data?.error)throw new Error(data.error);onSaved();}catch(error){setMessage(error instanceof Error?error.message:'Could not analyze this meal.');setBusy(false);}}
   return <dialog ref={dialog} className="food-dialog" aria-label="Log food" onCancel={onClose}>
-    <div className="dialog-heading"><div><span className="eyebrow">LOG FOOD</span><h2>{mode==='choose'?'Add a meal':mode==='manual'?'Quick add':mode==='photo'?'Take a photo':'Scan a barcode'}</h2></div><button type="button" aria-label="Close" className="icon-button" onClick={onClose}>×</button></div>
+    <div className="dialog-heading"><div><span className="eyebrow">LOG FOOD</span><h2>{mode==='choose'?'Add a meal':mode==='manual'?(repeat?'Log again':'Quick add'):mode==='photo'?'Take a photo':'Scan a barcode'}</h2></div><button type="button" aria-label="Close" className="icon-button" onClick={onClose}>×</button></div>
     {mode==='choose'?<div className="log-options">
-      <button className="choice-button choice-primary" onClick={()=>setMode('manual')}><strong>Quick add <span aria-hidden="true">→</span></strong><span>Name and calories. Macros if you know them.</span></button>
+      <button className="choice-button choice-primary" onClick={()=>{setRepeat(null);setMode('manual');}}><strong>Quick add <span aria-hidden="true">→</span></strong><span>Name and calories. Macros if you know them.</span></button>
       <button className="choice-button" onClick={()=>setMode('barcode')}><strong>Scan a barcode <span aria-hidden="true">→</span></strong><span>Nutrition from the package.</span></button>
       {!guest&&<button className="choice-button" onClick={()=>setMode('photo')}><strong>Take a photo <span aria-hidden="true">→</span></strong><span>Estimate a meal from an image.</span></button>}
       {!guest&&<a className="text-button" href="https://chatgpt.com/" target="_blank" rel="noreferrer">Log with ChatGPT ↗</a>}
+      {recent.length>0&&<section className="recent-meals" aria-labelledby="recent-meals-title"><h3 id="recent-meals-title">Have it again</h3><p>Recent meals. Review the amounts before saving.</p><div>{recent.map(entry=><button type="button" className="recent-meal" key={entry.id} onClick={()=>{setRepeat(entry);setMode('manual');}}><span><strong>{entry.name}</strong><small>{n(entry.calories)} kcal · {n(Number(entry.protein))} g protein</small></span><span aria-hidden="true">+</span></button>)}</div></section>}
     </div>:mode==='manual'?<form className="quick-form" onSubmit={e=>void saveManual(e)}>
-      <label>Food or meal<input name="name" autoFocus required maxLength={200} placeholder="e.g. Lunch" /></label>
-      <label>Calories<input name="calories" type="number" inputMode="numeric" min="0" max="100000" step="1" required placeholder="0" /></label>
-      <details className="more-nutrition"><summary>Add macros</summary><div className="macro-inputs"><label>Protein · g<input name="protein" type="number" inputMode="decimal" min="0" max="100000" step="any" placeholder="0"/></label><label>Carbs · g<input name="carbs" type="number" inputMode="decimal" min="0" max="100000" step="any" placeholder="0"/></label><label>Fat · g<input name="fat" type="number" inputMode="decimal" min="0" max="100000" step="any" placeholder="0"/></label></div></details>
+      <label>Food or meal<input name="name" autoFocus required maxLength={200} defaultValue={repeat?.name} placeholder="e.g. Lunch" /></label>
+      <label>Calories<input name="calories" type="number" inputMode="numeric" min="0" max="100000" step="1" required defaultValue={repeat?.calories} placeholder="0" /></label>
+      <details className="more-nutrition" open={repeat?true:undefined}><summary>Add macros</summary><div className="macro-inputs"><label>Protein · g<input name="protein" type="number" inputMode="decimal" min="0" max="100000" step="any" defaultValue={repeat?.protein} placeholder="0"/></label><label>Carbs · g<input name="carbs" type="number" inputMode="decimal" min="0" max="100000" step="any" defaultValue={repeat?.carbs} placeholder="0"/></label><label>Fat · g<input name="fat" type="number" inputMode="decimal" min="0" max="100000" step="any" defaultValue={repeat?.fat} placeholder="0"/></label></div></details>
       <button className="primary" disabled={busy}>{busy?'Saving…':'Save meal'}</button><p role="alert" className="error">{message}</p><button type="button" className="text-button" onClick={()=>setMode('choose')}>Other ways to log</button>
     </form>:mode==='photo'?<div className="grid gap-4"><p className="text-muted">Keep the whole meal in the frame.</p><label className="primary w-full text-center">{busy?'Analyzing…':'Open camera'}<input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)void analyzePhoto(file);}}/></label><p role="status" className={message&&!busy?'error':'text-muted'}>{message}</p><button className="text-button" onClick={()=>{setMode('choose');setMessage('');}}>Other ways to log</button></div>:<div className="grid gap-4"><div id="barcode-reader" className="barcode-reader"/><form onSubmit={e=>{e.preventDefault();void foundBarcode(String(new FormData(e.currentTarget).get('barcode')));}}><label>Or enter the barcode<input name="barcode" inputMode="numeric" pattern="[0-9 ]{7,18}" required placeholder="e.g. 7310865004703"/></label><button className="primary w-full mt-3" disabled={busy}>{busy?'Looking up…':'Look up product'}</button></form><p role="status" className="error">{message}</p><button className="text-button" onClick={()=>{setMode('choose');setMessage('');}}>Other ways to log</button></div>}
   </dialog>;
@@ -200,7 +203,7 @@ function Tracker({session,onAccount}:{session:Session|null;onAccount:()=>void}) 
     </main>
     <nav className="mobile-nav" aria-label="Primary navigation"><button aria-current={inNutrition&&page==='today'?'page':undefined} onClick={()=>{navigate(null);setPage('today');setSelected(null);}}>Today</button><button aria-current={inNutrition&&page==='history'?'page':undefined} onClick={()=>{navigate(null);setPage('history');setSelected(null);}}>History</button><button className="mobile-log" aria-label="Log food" onClick={()=>setAdding(true)}><span>+</span>Log food</button><button aria-current={trainingPage==='workouts'?'page':undefined} onClick={()=>navigate('workouts')}>Train</button><button aria-current={trainingPage==='weight'?'page':undefined} onClick={()=>navigate('weight')}>Progress</button></nav>
     {toast&&<div className="toast" role="status">{toast}</div>}
-    {adding&&<AddFoodDialog guest={!session} onClose={()=>setAdding(false)} onSave={saveFood} onSaved={()=>saved('Meal saved')}/>}
+    {adding&&<AddFoodDialog guest={!session} entries={entries} onClose={()=>setAdding(false)} onSave={saveFood} onSaved={()=>saved('Meal saved')}/>}
     {form&&<FoodForm entry={form} onClose={()=>setForm(null)} onSave={food=>editFood(form,food)} onSaved={()=>saved('Meal updated')}/>}
   </div>;
 }

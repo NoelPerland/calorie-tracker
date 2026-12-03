@@ -28,3 +28,13 @@ export function barcodeFood(result:unknown,code:string,eaten_at:string){
   const value=(key:string)=>Number(nutriments[`${key}_${serving?'serving':'100g'}`]);
   return {name:product.product_name||product.brands||`Product ${code}`,calories:Math.round(value('energy-kcal')),protein:value('proteins'),carbs:value('carbohydrates'),fat:value('fat'),notes:`Barcode ${code}; nutrition ${serving?(product.serving_size?`per ${product.serving_size}`:'per serving'):'per 100 g'} from Open Food Facts.`,eaten_at,source:'manual' as const};
 }
+
+export function recentMeals(entries: Entry[]): Entry[] {
+  const names = new Set<string>();
+  return [...entries].sort((a, b) => Date.parse(b.eaten_at) - Date.parse(a.eaten_at)).filter(entry => {
+    const name = entry.name.trim().toLocaleLowerCase();
+    if (names.has(name)) return false;
+    names.add(name);
+    return true;
+  }).slice(0, 5);
+}

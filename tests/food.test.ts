@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateFood } from '../supabase/functions/_shared/food.ts';
-import { barcodeFood, dayKey, readGuestEntries, totals, writeGuestEntries } from '../src/data.ts';
+import { barcodeFood, recentMeals, dayKey, readGuestEntries, totals, writeGuestEntries } from '../src/data.ts';
 import { personalRecords, validateWorkout, type Workout } from '../src/training-data.ts';
 const example={name:'  Eggs and beans  ',calories:372,protein:30,carbs:28,fat:12,eaten_at:'2026-09-29T08:00:00+02:00',source:'chat'};
 test('API validates, normalizes and prevents caller-supplied ownership',()=>{
@@ -39,4 +39,19 @@ test('guest meals persist locally and invalid saved data is rejected',()=>{
     storage.set('calorie-tracker-guest-food','{"unexpected":true}');
     assert.throws(()=>readGuestEntries());
   }finally{globalThis.localStorage=original;}
+});
+
+test('recent meals prefer latest nutrition, deduplicate names, cap list, and leave the diary unchanged',()=>{
+  const base={...validateFood(example),user_id:'guest',created_at:'2026-09-29T06:00:00Z'};
+  const older={...base,id:'old',name:'Porridge',calories:200,eaten_at:'2026-09-28T08:00:00Z'};
+  const newer={...base,id:'new',name:' porridge ',calories:350,eaten_at:'2026-09-30T08:00:00Z'};
+  const entries=[older,newer,...Array.from({length:6},(_,i)=>({...base,id:String(i),name:'Food '+i,eaten_at:'2026-09-29T08:00:00Z'}))];
+  const snapshot=structuredClone(entries);
+  const recent=recentMeals(entries);
+  assert.equal(recent.length,5);
+  assert.equal(recent[0].id,'new');
+  assert.equal(recent[0].calories,350);
+  assert(!recent.some(entry=>entry.id==='old'));
+  assert.deepEqual(entries,snapshot);
+  assert.deepEqual(recentMeals([]),[]);
 });
